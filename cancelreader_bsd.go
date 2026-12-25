@@ -30,6 +30,15 @@ func NewReader(reader io.Reader) (CancelReader, error) {
 		return newSelectCancelReader(reader)
 	}
 
+	// kqueue does not report regular files as readable, so reading a regular
+	// file to EOF would block forever. Regular file reads do not block, so the
+	// fallback reader can still provide cancellation between reads.
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &stat); err == nil &&
+		stat.Mode&unix.S_IFMT == unix.S_IFREG {
+		return newFallbackCancelReader(reader)
+	}
+
 	kQueue, err := unix.Kqueue()
 	if err != nil {
 		return nil, fmt.Errorf("create kqueue: %w", err)
